@@ -1,4 +1,5 @@
 import type { SceneObject, LpsElement, SectionDef } from '../model/types';
+import { isEarthRole } from '../model/catalog';
 import type { SectionData } from '../section/section';
 import { sectionPlane, toUV } from '../section/section';
 import type { RsmResult } from '../rsm/types';
@@ -117,6 +118,11 @@ export function sectionDrawing(sd: SectionData, opts: { showEval?: boolean } = {
 }
 
 export function sectionSubtitle(def: SectionDef): string {
+  const g = sectionGeomSubtitle(def);
+  return def.name ? `${def.name} – ${g}` : g;
+}
+
+function sectionGeomSubtitle(def: SectionDef): string {
   const o = def.origin;
   if (def.kind === 'x') return `rovina x = ${fmtLen(o[0], 3)} m`;
   if (def.kind === 'y') return `rovina y = ${fmtLen(o[1], 3)} m`;
@@ -182,7 +188,7 @@ export function roofPlanDrawing(objects: SceneObject[], lps: LpsElement[], opts:
     } else if (e.type === 'support') {
       items.push({ t: 'mark', c: [e.position[0], e.position[1]], size: 0.9, color: '#555555', shape: 'square' });
     } else {
-      const pen = e.role === 'downConductor' ? 'down' : e.role === 'earthing' ? 'earth' : 'lps';
+      const pen = e.role === 'downConductor' ? 'down' : isEarthRole(e.role) ? 'earth' : 'lps';
       for (let i = 0; i + 1 < e.points.length; i++) {
         const a: Vec2 = [e.points[i][0], e.points[i][1]], b: Vec2 = [e.points[i + 1][0], e.points[i + 1][1]];
         if (Math.hypot(a[0] - b[0], a[1] - b[1]) > 1e-4) items.push({ t: 'line', a, b, pen });

@@ -1,8 +1,14 @@
 # Valivá guľa – 3D návrh a kontrola bleskozvodov
 
-Webová aplikácia na modelovanie budov, návrh zachytávacej sústavy (LPS) a **geometrickú kontrolu
-ochranného priestoru metódou valivej gule** podľa STN EN IEC 62305-3, s rezmi cez 3D model
-a exportom technickej dokumentácie do PDF.
+Webová aplikácia na modelovanie budov a elektrických staníc, návrh zachytávacej sústavy (LPS)
+a **geometrickú kontrolu ochranného priestoru metódou valivej gule** podľa STN EN IEC 62305-3,
+s rezmi cez 3D model a exportom technickej dokumentácie do PDF.
+
+Aplikácia má dva pracovné režimy so spoločným 3D prostredím, knižnicou, rezmi a exportom PDF:
+
+- **Režim 1 – Budovy:** budovy, strechy, komíny, technológie, bleskozvod, mrežová sústava.
+- **Režim 2 – Elektrické stanice:** stavebné objekty stanice, VN/VVN zariadenia, zachytávacie
+  stožiare a laná, vyhodnotenie ochrany zariadení, návrh doplnenia stožiarov (na posúdenie).
 
 ## Spustenie
 
@@ -30,6 +36,12 @@ Projekty sa ukladajú do úložiska prehliadača a exportujú do súborov `.lps.
 | Nástroj REZ – zvislé X/Y, vodorovné Z, ľubovoľné šikmé, posúvanie roviny, orezanie 3D modelu, 2D technický pohľad s obálkou gule, kótami a výškovými kótami | ✔ |
 | Export PDF – technická správa, 3D pohľady, pôdorys strechy, rezy v mierke, legenda, zoznam nechránených miest, rámček a rohová pečiatka | ✔ |
 | Ukladanie, otvorenie, kópia, export/import projektu vrátane výsledkov | ✔ |
+| Mrežová sústava na strechu, šikmé plochy aj **steny** (klik na plochu alebo výber plôch), posúdenie plôch mrežovou metódou | ✔ |
+| Režim 2 – knižnica elektrickej stanice: základy, podstavce, betónové a oceľové konštrukcie, portály, podpery, oplotenie, budovy, káblové kanály/šachty/mosty; transformátory, PTP, PTN, vypínače, odpínače, odpojovače, uzemňovače, poistkové odpínače, zvodiče, izolátory, priechodky, koncovky, vodiče, prípojnice, káblové trasy; zachytávacie a samostatne stojace stožiare, laná, zemniace tyče, prepojovacie vodiče; zostavy rozvodných polí | ✔ |
+| Vyhodnotenie ochrany po zariadeniach, najkritickejšie miesta, automatický návrh doplnenia stožiarov (označený ako návrh na posúdenie) | ✔ |
+| Spoločná databáza noriem (STN EN IEC 62305, STN EN IEC 61936-1, STN EN 50522): vydanie, platnosť, zmeny a opravy, rozsah, parametre, väzba na modul; import/export | ✔ |
+| PDF šablóna pre elektrické stanice (zoznam zariadení, použité normy, zoznam nedostatkov), export jednotlivých výkresov samostatne | ✔ |
+| Kontrola elektrických vzdialeností (STN EN IEC 61936-1) a modul uzemnenia (STN EN 50522) | pripravuje sa – čaká na overené normové podklady |
 
 ## Princíp výpočtu
 
@@ -72,8 +84,12 @@ sledovania gule (sphere tracing) v 3D – uplatnia sa aj zachytávače mimo rovi
 
 ## Obmedzenia a ďalší rozvoj
 
-- Plochy chránené mrežovou sústavou uloženou priamo na povrchu sa posudzujú mrežovou metódou,
-  nie valivou guľou (guľa medzi vodičmi geometricky klesá o p) – pripravené parametre v databáze.
+- Plochy pokryté mrežovou sústavou s okom podľa triedy LPS sa posudzujú mrežovou metódou
+  (guľa medzi vodičmi geometricky klesá o p); hrany, rohy a prvky nad mrežou valivou guľou.
+- Návrh doplnenia stožiarov používa ochranný priestor samostatného stožiara (postačujúca podmienka);
+  je to vždy návrh na posúdenie – elektrické vzdialenosti, prístup, základy a statiku overí projektant.
+- Kontrola elektrických vzdialeností a uzemnenia nevydá záver „vyhovuje“, kým nie sú v databáze noriem
+  zadané a overené príslušné normové podklady (program ich nedopĺňa odhadom).
 - Terén je vodorovná rovina; objekty sú zložené z konvexných častí.
 - Vydanie normy je potrebné overiť a doplniť v **Normy → Normová databáza**.
 - Pripravené na rozšírenie: metóda ochranného uhla, kontrola dostatočnej vzdialenosti,
@@ -82,11 +98,12 @@ sledovania gule (sphere tracing) v 3D – uplatnia sa aj zachytávače mimo rovi
 ## Štruktúra
 
 ```
-src/core/geometry   konvexné telesá, parametrické objekty, scéna
-src/core/rsm        výpočet valivej gule, BVH, vzorkovanie, worker, sledovanie gule
+src/core/geometry   konvexné telesá, parametrické objekty (aj bloky elektrickej stanice), scéna
+src/core/rsm        výpočet valivej gule, BVH, vzorkovanie, worker, sledovanie gule, návrh stožiarov
+src/core/lps        mrežová sústava (plochy objektu, generovanie vodičov)
 src/core/section    rezy rovinou
 src/core/drawing    nezávislý opis výkresu + vykreslenie do SVG/PDF
-src/core/standards  normová databáza
+src/core/standards  normová databáza (triedy LPS) a spoločná databáza noriem
 src/core/model      dátový model projektu, katalóg objektov
 src/core/io         ukladanie a načítanie projektov
 src/pdf             export dokumentácie (jsPDF)

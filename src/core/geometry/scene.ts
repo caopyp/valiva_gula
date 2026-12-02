@@ -2,6 +2,7 @@ import type { SceneObject, LpsElement } from '../model/types';
 import { type ConvexPart, type Plane, partPlanes, partAabb, boxPart, translatePart } from './parts';
 import { objectWorldParts } from './objects';
 import type { Vec3 } from './vec';
+import { isEarthRole } from '../model/catalog';
 
 export interface ScenePart {
   part: ConvexPart;
@@ -10,7 +11,8 @@ export interface ScenePart {
   max: Vec3;
   objectId: string;
   objectIndex: number;
-  /** Vyhodnocuje sa ako chránená časť. */
+  /** Poradie časti v rámci objektu (zhodné s objectLocalParts). */
+  localPart: number;
   evaluate: boolean;
   /** Náhodná zachytávacia sústava. */
   interceptor: boolean;
@@ -66,7 +68,7 @@ export function buildScene(objects: SceneObject[], lps: LpsElement[]): BuiltScen
     }
   };
   objects.forEach((obj, objectIndex) => {
-    for (const part of objectWorldParts(obj)) {
+    objectWorldParts(obj).forEach((part, localPart) => {
       const bb = partAabb(part);
       grow(bb.min, bb.max);
       parts.push({
@@ -76,22 +78,23 @@ export function buildScene(objects: SceneObject[], lps: LpsElement[]): BuiltScen
         max: bb.max,
         objectId: obj.id,
         objectIndex,
+        localPart,
         evaluate: obj.protect && !obj.naturalAirTermination,
         interceptor: obj.naturalAirTermination,
       });
-    }
+    });
   });
   for (const el of lps) {
     if (el.type === 'support') {
       const part = supportPart(el.position, el.height);
       const bb = partAabb(part);
       grow(bb.min, bb.max);
-      parts.push({ part, planes: partPlanes(part), min: bb.min, max: bb.max, objectId: el.id, objectIndex: -1, evaluate: false, interceptor: false });
+      parts.push({ part, planes: partPlanes(part), min: bb.min, max: bb.max, objectId: el.id, objectIndex: -1, localPart: 0, evaluate: false, interceptor: false });
       continue;
     }
     for (const c of lpsCapsules(el)) {
       // uzemnenie pod terénom do výpočtu nevstupuje
-      if (el.type === 'conductor' && el.role === 'earthing') continue;
+      if (el.type === 'conductor' && isEarthRole(el.role)) continue;
       capsules.push(c);
       grow(
         [Math.min(c.a[0], c.b[0]) - c.r, Math.min(c.a[1], c.b[1]) - c.r, Math.min(c.a[2], c.b[2]) - c.r],

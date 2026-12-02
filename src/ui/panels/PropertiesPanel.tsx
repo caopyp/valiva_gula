@@ -1,9 +1,9 @@
 import { useState } from 'react';
-import { useStore, findItem } from '../../state/store';
+import { useStore, findItem, selectedGroup } from '../../state/store';
 import type { SceneObject, LpsElement, Vec3, ConductorRole } from '../../core/model/types';
 import { KIND_MAP, kindLabel, CONDUCTOR_ROLES, MATERIALS } from '../../core/model/catalog';
 import { NumInput, Row, Check, Group, TextInput, fmtNum } from '../common';
-import { deleteSelection, duplicateSelection, saveSelectionAsCustom } from '../../state/actions';
+import { deleteSelection, duplicateSelection, saveSelectionAsCustom, openMeshDialog, applyMesh, removeMesh, sectionThroughSelected } from '../../state/actions';
 
 function Vec3Input({ value, onChange }: { value: Vec3; onChange: (v: Vec3) => void }) {
   return (
@@ -134,7 +134,7 @@ function ObjectProps({ o }: { o: SceneObject }) {
         <Row label={def?.round ? 'Priemer (šírka)' : 'Šírka (X)'}>
           <NumInput value={o.width} min={0.01} onChange={(v) => upd((x) => { x.width = v; if (def?.round) x.length = v; })} />
         </Row>
-        {!def?.round && (
+        {!def?.round && !def?.hideLength && (
           <Row label="Dĺžka (Y)">
             <NumInput value={o.length} min={0.01} onChange={(v) => upd((x) => (x.length = v))} />
           </Row>
@@ -173,7 +173,68 @@ function ObjectProps({ o }: { o: SceneObject }) {
           onChange={(v) => upd((x) => (x.naturalAirTermination = v))}
         />
       </Group>
+      <ObjectMesh o={o} />
+      <Group title="Rez cez objekt">
+        <div className="btn-row">
+          <button onClick={() => sectionThroughSelected('x')} title="Zvislý rez rovinou x = stred objektu">Rez X</button>
+          <button onClick={() => sectionThroughSelected('y')} title="Zvislý rez rovinou y = stred objektu">Rez Y</button>
+        </div>
+      </Group>
     </>
+  );
+}
+
+function ObjectMesh({ o }: { o: SceneObject }) {
+  const mesh = useStore((s) => s.project.meshes.find((m) => m.objectId === o.id));
+  return (
+    <Group title="Mrežová sústava">
+      {mesh ? (
+        <>
+          <div className="small">
+            {mesh.faces.length} plôch, oko {mesh.spacing} m{mesh.lpsClass ? ` (LPS ${mesh.lpsClass})` : ''}, odsadenie {mesh.offset} m
+          </div>
+          <div className="btn-row">
+            <button onClick={() => openMeshDialog(o.id)}>Upraviť…</button>
+            <button onClick={() => applyMesh(mesh)} title="Prepočíta vodiče podľa aktuálneho tvaru a polohy objektu">
+              Prepočítať
+            </button>
+          </div>
+        </>
+      ) : (
+        <button onClick={() => openMeshDialog(o.id)} title="Mreža na strechu, šikmé plochy aj steny objektu">
+          Pridať mrežu (strecha, steny)…
+        </button>
+      )}
+    </Group>
+  );
+}
+
+function MeshGroupProps({ id }: { id: string }) {
+  const project = useStore((s) => s.project);
+  const def = project.meshes.find((m) => m.id === id);
+  const conds = project.lps.filter((e) => e.type === 'conductor' && e.group === id);
+  let L = 0;
+  for (const e of conds) if (e.type === 'conductor') for (let i = 0; i + 1 < e.points.length; i++) L += Math.hypot(e.points[i + 1][0] - e.points[i][0], e.points[i + 1][1] - e.points[i][1], e.points[i + 1][2] - e.points[i][2]);
+  const obj = def && project.objects.find((o) => o.id === def.objectId);
+  return (
+    <Group title={def?.name ?? 'Mrežová sústava'}>
+      <table className="kv small">
+        <tbody>
+          <tr><td>Objekt</td><td>{obj?.name ?? '— (odstránený)'}</td></tr>
+          <tr><td>Plôch</td><td>{def?.faces.length ?? '—'}</td></tr>
+          <tr><td>Oko</td><td>{def ? `${def.spacing} m${def.lpsClass ? ` (LPS ${def.lpsClass})` : ''}` : '—'}</td></tr>
+          <tr><td>Vodičov / dĺžka</td><td>{conds.length} / {fmtNum(L, 1)} m</td></tr>
+        </tbody>
+      </table>
+      <div className="hint">Klik na vodič označí celú mrežu, Alt + klik iba jeden vodič.</div>
+      {def && obj && (
+        <div className="btn-row">
+          <button onClick={() => openMeshDialog(obj.id)}>Upraviť…</button>
+          <button onClick={() => applyMesh(def)}>Prepočítať</button>
+          <button className="danger" onClick={() => removeMesh(def.id)}>Odstrániť</button>
+        </div>
+      )}
+    </Group>
   );
 }
 
@@ -369,6 +430,7 @@ export function PropertiesPanel() {
     );
   }
   const single = selection.length === 1 ? findItem(project, selection[0]) : null;
+  const group = selectedGroup(project, selection);
   return (
     <div>
       <div className="mode-row">
@@ -382,7 +444,8 @@ export function PropertiesPanel() {
       {single?.el?.type === 'rod' && <RodProps e={single.el} />}
       {single?.el?.type === 'conductor' && <ConductorProps e={single.el} />}
       {single?.el?.type === 'support' && <SupportProps e={single.el} />}
-      {!single && <Group title={`Označených prvkov: ${selection.length}`}>{null}</Group>}
+      {!single && group && <MeshGroupProps id={group} />}
+      {!single && !group && <Group title={`Označených prvkov: ${selection.length}`}>{null}</Group>}
       <CopyTools />
     </div>
   );

@@ -11,10 +11,13 @@ import type {
   SectionKind,
   CalcSettings,
   Vec3,
+  AppMode,
+  SubstationInfo,
 } from './types';
 import { PROJECT_SCHEMA, PROJECT_VERSION } from './types';
 import { KIND_MAP, defaultParams, ROLE_MAP, kindLabel } from './catalog';
 import { cloneStandard, DEFAULT_STANDARD, type StandardParams } from '../standards/db';
+import { cloneNorms, DEFAULT_NORMS, type NormRecord } from '../standards/norms';
 
 let counter = 0;
 export function uid(prefix = 'id'): string {
@@ -31,7 +34,26 @@ export function defaultLayers(): Layer[] {
     { id: 'zvody', name: 'Zvody', visible: true, locked: false, color: '#d08c00' },
     { id: 'uzemnenie', name: 'Uzemnenie', visible: true, locked: false, color: '#7a5a2a' },
     { id: 'vlastne', name: 'Vlastné objekty', visible: true, locked: false, color: '#a0a8b0' },
+    { id: 'st-stavebne', name: 'Stanica – stavebné objekty', visible: true, locked: false, color: '#a9adb1' },
+    { id: 'st-vn', name: 'Stanica – VN/VVN zariadenia', visible: true, locked: false, color: '#a7b6c4' },
+    { id: 'navrh', name: 'Návrh na posúdenie', visible: true, locked: false, color: '#8e5be8' },
   ];
+}
+
+export function defaultSubstation(): SubstationInfo {
+  return {
+    nominalVoltageKv: null,
+    highestVoltageKv: null,
+    stationType: '',
+    installation: '',
+    equipmentType: '',
+    lightningImpulseKv: null,
+    switchingImpulseKv: null,
+  };
+}
+
+export function defaultPdfInclude(): Project['pdf']['include'] {
+  return { report: true, view3d: true, viewLps: true, viewSphere: true, viewResult: true, roofPlan: true, sections: true, places: true, equipment: true, norms: true, defects: true };
 }
 
 export function defaultCalc(): CalcSettings {
@@ -47,13 +69,17 @@ export function defaultCalc(): CalcSettings {
   };
 }
 
-export function createProject(name = 'Nový projekt', standard?: StandardParams): Project {
+export function createProject(name = 'Nový projekt', standard?: StandardParams, mode: AppMode = 'buildings', norms?: NormRecord[]): Project {
   const now = new Date().toISOString();
   return {
     schema: PROJECT_SCHEMA,
     version: PROJECT_VERSION,
     id: uid('prj'),
     name,
+    mode,
+    substation: defaultSubstation(),
+    meshes: [],
+    norms: cloneNorms(norms ?? DEFAULT_NORMS),
     info: {
       number: '',
       address: '',
@@ -75,7 +101,7 @@ export function createProject(name = 'Nový projekt', standard?: StandardParams)
     customLibrary: [],
     pdf: {
       paper: 'A3',
-      include: { report: true, view3d: true, viewLps: true, viewSphere: true, viewResult: true, roofPlan: true, sections: true, places: true },
+      include: defaultPdfInclude(),
       roofPlanScale: 0,
     },
     result: null,
@@ -98,8 +124,8 @@ export function newObject(kind: ObjectKind, position: Vec3 = [0, 0, 0], override
     height: def?.defaults.height ?? 1,
     params: defaultParams(kind),
     material: def?.material ?? '',
-    protect: true,
-    naturalAirTermination: false,
+    protect: def?.protect ?? true,
+    naturalAirTermination: def?.natural ?? false,
     color: def?.color,
     ...overrides,
   };

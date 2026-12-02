@@ -1,4 +1,4 @@
-import type { SceneObject, LpsElement, CalcSettings } from '../model/types';
+import type { SceneObject, LpsElement, CalcSettings, MeshDef } from '../model/types';
 import type { StandardParams } from '../standards/db';
 import { sphereRadiusFor } from '../standards/db';
 import { buildScene, type BuiltScene } from '../geometry/scene';
@@ -24,6 +24,29 @@ export interface RsmInput {
   lps: LpsElement[];
   calc: CalcSettings;
   standard: StandardParams;
+  /** Mrežové sústavy – plochy pokryté mrežou s okom podľa triedy LPS sa posudzujú mrežovou metódou. */
+  meshes?: MeshDef[];
+}
+
+/** Plochy chránené mrežovou metódou: kľúče „objekt:časť:stena“ a plášte „objekt:časť“. */
+export function meshCoveredFaces(input: RsmInput): { faces: Set<string>; sides: Set<string>; used: MeshDef[] } {
+  const faces = new Set<string>();
+  const sides = new Set<string>();
+  const used: MeshDef[] = [];
+  const a = input.standard.classes[input.calc.lpsClass]?.meshSize ?? 0;
+  const groups = new Set(input.lps.map((e) => (e.type === 'conductor' && e.interceptor ? e.group : undefined)).filter(Boolean) as string[]);
+  for (const m of input.meshes ?? []) {
+    if (!groups.has(m.id) || !(m.spacing <= a + 1e-9)) continue;
+    const oi = input.objects.findIndex((o) => o.id === m.objectId);
+    if (oi < 0) continue;
+    used.push(m);
+    for (const k of m.faces) {
+      const [pi, fi] = k.split(':');
+      if (fi === 'side') sides.add(`${oi}:${pi}`);
+      else faces.add(`${oi}:${pi}:${fi}`);
+    }
+  }
+  return { faces, sides, used };
 }
 
 export interface PointEval {
@@ -162,7 +185,7 @@ export function coveringAngle(dirs: Vec3[]): number {
   return worst;
 }
 
-export function defaultAssumptions(calc: CalcSettings, R: number): string[] {
+export function defaultAssumptions(calc: CalcSettings, R: number, meshSize?: number, meshUsed = 0): string[] {
   const a = [
     `Terén je uvažovaný ako vodorovná rovina na úrovni z = ${calc.groundLevel.toFixed(3)} m; guľa sa po ňom môže kotúľať.`,
     'Bod povrchu je nechránený, ak existuje poloha valivej gule, ktorá sa ho dotkne a zároveň neprenikne do žiadneho objektu, zachytávača ani terénu.',
@@ -173,7 +196,9 @@ export function defaultAssumptions(calc: CalcSettings, R: number): string[] {
     `Pásmo na preverenie ${calc.reviewBand} m: chránené body s rezervou menšou ako táto hodnota sú označené oranžovo.`,
     'Chránenosť bodu s veľkou rezervou je preukázaná hornou hranicou vôle (vzdialenosť je 1-lipschitzovská funkcia polohy stredu gule) – zaručená rezerva takých bodov je väčšia ako pásmo preverenia, uvádzaná hodnota je jej horný odhad.',
     `Polomer valivej gule R = ${R} m.`,
-    'Plochy chránené mrežovou sústavou uloženou priamo na povrchu (mrežová metóda) sa touto kontrolou neposudzujú – guľa medzi vodičmi geometricky klesá o hĺbku p = R − √(R² − (a/2)²).',
+    meshUsed > 0
+      ? `Plochy pokryté mrežovou sústavou s okom najviac ${meshSize} m (trieda LPS ${calc.lpsClass}) – ${meshUsed} mrež – sa považujú za chránené mrežovou metódou a valivou guľou sa neposudzujú (guľa medzi vodičmi geometricky klesá o p = R − √(R² − (a/2)²)). Hrany, rohy a prvky vyčnievajúce nad mrežu sa posudzujú valivou guľou.`
+      : 'Plochy chránené mrežovou sústavou uloženou priamo na povrchu (mrežová metóda) sa touto kontrolou neposudzujú – guľa medzi vodičmi geometricky klesá o hĺbku p = R − √(R² − (a/2)²).',
   ];
   if (!calc.evaluateWalls) a.push('Zvislé steny (bočné údery) sa nevyhodnocujú.');
   return a;
@@ -190,13 +215,28 @@ export function runRollingSphere(input: RsmInput, onProgress?: (p: RsmProgress) 
   onProgress?.({ phase: 'vzorkovanie', done: 0, total: 1 });
   const samples = sampleScene(scene, calc.sampleSpacing, calc.groundLevel, calc.evaluateWalls);
   const ev = new PointEvaluator(field, R, calc.tolerance, calc.directionSamples, calc.reviewBand);
+  const cov = meshCoveredFaces(input);
 
   const N = samples.length;
   const status = new Array<number>(N);
   const depth = new Array<number>(N);
   const centers = new Array<number>(N * 3);
+  const meshIdx: number[] = [];
   for (let i = 0; i < N; i++) {
     const s = samples[i];
+    if (s.kind === 0 && s.face != null && cov.used.length) {
+      const sp = scene.parts[s.partIndex];
+      const k = `${sp.objectIndex}:${sp.localPart}`;
+      if (cov.faces.has(`${k}:${s.face}`) || (Math.abs(s.n[2]) < 0.3 && cov.sides.has(k))) {
+        status[i] = STATUS_PROTECTED;
+        depth[i] = R;
+        centers[i * 3] = s.p[0] + s.n[0] * R;
+        centers[i * 3 + 1] = s.p[1] + s.n[1] * R;
+        centers[i * 3 + 2] = s.p[2] + s.n[2] * R;
+        meshIdx.push(i);
+        continue;
+      }
+    }
     const r = ev.evaluate(s.p, s.n, s.kind === 0);
     const dep = Math.max(0, R - r.clearance);
     depth[i] = dep;
@@ -207,7 +247,13 @@ export function runRollingSphere(input: RsmInput, onProgress?: (p: RsmProgress) 
     if (onProgress && (i % 100 === 0 || i === N - 1)) onProgress({ phase: 'výpočet', done: i + 1, total: N });
   }
   onProgress?.({ phase: 'vyhodnotenie', done: 0, total: 1 });
-  return assembleResult(input, scene, samples, status, depth, centers, R, Date.now() - t0, field.queries);
+  const res = assembleResult(input, scene, samples, status, depth, centers, R, Date.now() - t0, field.queries);
+  if (meshIdx.length) {
+    res.points.mesh = meshIdx;
+    res.stats.nMesh = meshIdx.length;
+  }
+  res.assumptions = defaultAssumptions(calc, R, input.standard.classes[calc.lpsClass]?.meshSize, cov.used.length);
+  return res;
 }
 
 function assembleResult(
@@ -284,7 +330,7 @@ function assembleResult(
     createdAt: new Date().toISOString(),
     appVersion: APP_VERSION,
     method: 'rolling-sphere',
-    inputHash: geometryHash(input.objects, input.lps, input.calc, R),
+    inputHash: geometryHash(input.objects, input.lps, input.calc, R, input.meshes, input.standard.classes[input.calc.lpsClass]?.meshSize),
     standardId: input.standard.id,
     standardEdition: input.standard.edition,
     lpsClass: input.calc.lpsClass,

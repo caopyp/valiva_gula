@@ -1,4 +1,4 @@
-import type { SceneObject, LpsElement, CalcSettings } from '../src/core/model/types';
+import type { SceneObject, LpsElement, CalcSettings, MeshDef } from '../src/core/model/types';
 import { newObject, newRod, newConductor, defaultCalc } from '../src/core/model/factory';
 import { DEFAULT_STANDARD } from '../src/core/standards/db';
 import { runRollingSphere } from '../src/core/rsm/engine';
@@ -10,8 +10,8 @@ export function calc(over: Partial<CalcSettings> = {}): CalcSettings {
   return { ...defaultCalc(), ...over };
 }
 
-export function run(objects: SceneObject[], lps: LpsElement[], over: Partial<CalcSettings> = {}): RsmResult {
-  return runRollingSphere({ objects, lps, calc: calc(over), standard: DEFAULT_STANDARD });
+export function run(objects: SceneObject[], lps: LpsElement[], over: Partial<CalcSettings> = {}, meshes?: MeshDef[]): RsmResult {
+  return runRollingSphere({ objects, lps, calc: calc(over), standard: DEFAULT_STANDARD, meshes });
 }
 
 export interface Pt {

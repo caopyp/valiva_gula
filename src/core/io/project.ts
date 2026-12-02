@@ -1,7 +1,8 @@
 import type { Project } from '../model/types';
 import { PROJECT_SCHEMA, PROJECT_VERSION } from '../model/types';
-import { createProject, defaultCalc, defaultLayers, uid } from '../model/factory';
+import { createProject, defaultCalc, defaultLayers, defaultSubstation, uid } from '../model/factory';
 import { validateStandard, DEFAULT_STANDARD, cloneStandard } from '../standards/db';
+import { mergeNorms } from '../standards/norms';
 
 export function serializeProject(p: Project): string {
   return JSON.stringify({ ...p, modifiedAt: new Date().toISOString() });
@@ -31,9 +32,14 @@ export function parseProject(text: string): Project {
     sections: Array.isArray(raw.sections) ? raw.sections : [],
     customLibrary: Array.isArray(raw.customLibrary) ? raw.customLibrary : [],
     result: raw.result ?? null,
+    mode: raw.mode === 'substation' ? 'substation' : 'buildings',
+    substation: { ...defaultSubstation(), ...(raw.substation ?? {}) },
+    meshes: Array.isArray(raw.meshes) ? raw.meshes : [],
+    norms: mergeNorms(raw.norms),
   };
   if (!p.standard || validateStandard(p.standard).length) p.standard = cloneStandard(DEFAULT_STANDARD);
-  // zaistiť existenciu vrstiev použitých objektmi
+  // zaistiť existenciu vrstiev použitých objektmi (a nových systémových vrstiev)
+  for (const l of defaultLayers()) if (!p.layers.some((x) => x.id === l.id)) p.layers.push(l);
   const ids = new Set(p.layers.map((l) => l.id));
   for (const o of [...p.objects, ...p.lps]) {
     if (!ids.has(o.layerId)) {

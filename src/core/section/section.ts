@@ -1,4 +1,5 @@
 import type { SceneObject, LpsElement, SectionDef } from '../model/types';
+import { isEarthRole } from '../model/catalog';
 import { type Vec3, type Vec2, sub, dot, cross, normalize, add, scale, deg2rad, lerp } from '../geometry/vec';
 import { buildScene, lpsCapsules, type BuiltScene } from '../geometry/scene';
 import { partEdges, type ConvexPart } from '../geometry/parts';
@@ -210,7 +211,7 @@ export function computeSection(
         ? 'rod'
         : el.role === 'downConductor'
           ? 'down'
-          : el.role === 'earthing'
+          : isEarthRole(el.role)
             ? 'earth'
             : 'airTermination';
     const lines: [Vec2, Vec2][] = [];

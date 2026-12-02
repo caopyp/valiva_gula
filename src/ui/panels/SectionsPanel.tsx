@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { useStore } from '../../state/store';
 import type { SectionDef, Vec3 } from '../../core/model/types';
-import { addSection } from '../../state/actions';
+import { addSection, sectionThroughSelected } from '../../state/actions';
 import { sectionNormal } from '../../core/section/section';
 import { projectBounds } from '../viewport/api';
 import { NumInput, Row, Check, Group } from '../common';
@@ -52,6 +52,9 @@ function SectionEditor({ s }: { s: SectionDef }) {
       <Group title={`REZ ${s.label}-${s.label}`} actions={<span className="muted small">{sectionSubtitle(s)}</span>}>
         <Row label="Označenie">
           <input className="text short" value={s.label} maxLength={3} onChange={(e) => upd((x) => (x.label = e.target.value.toUpperCase()))} />
+        </Row>
+        <Row label="Popis rezu">
+          <input className="text" value={s.name ?? ''} placeholder="napr. cez transformátor T1" onChange={(e) => upd((x) => (x.name = e.target.value))} />
         </Row>
         <Row label="Typ rezu">
           <select
@@ -173,6 +176,14 @@ export function SectionsPanel() {
           <button onClick={() => addSection('y')}>+ Rez Y</button>
           <button onClick={() => addSection('z')}>+ Rez Z</button>
           <button onClick={() => addSection('custom')}>+ Šikmý rez</button>
+        </div>
+        <div className="btn-row wrap">
+          <button onClick={() => sectionThroughSelected('x')} title="Zvislý rez rovinou x cez stred označeného objektu (transformátor, pole, portál, stožiar, základ…)">
+            + Rez X cez označený objekt
+          </button>
+          <button onClick={() => sectionThroughSelected('y')} title="Zvislý rez rovinou y cez stred označeného objektu">
+            + Rez Y cez označený objekt
+          </button>
         </div>
         <Check label="Zobraziť rezové roviny v 3D" checked={show} onChange={(v) => setShow('sectionPlanes', v)} />
         <div className="sec-list">

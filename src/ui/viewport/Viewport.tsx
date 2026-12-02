@@ -5,7 +5,7 @@ import { Canvas, useThree, useFrame } from '@react-three/fiber';
 import { OrbitControls, GizmoHelper, GizmoViewport } from '@react-three/drei';
 import { useStore } from '../../state/store';
 import { SceneContent } from './SceneContent';
-import { ResultPoints, FocusSphere, AnimationSphere, SectionPlanes3D, ClipController, GridAxes, ViewController, ApiBridge } from './Overlays3D';
+import { ResultPoints, FocusSphere, AnimationSphere, SectionPlanes3D, ClipController, GridAxes, ViewController, ApiBridge, ProposalMasts } from './Overlays3D';
 import { ROLE_MAP } from '../../core/model/catalog';
 
 function CameraRig() {
@@ -104,7 +104,9 @@ function ToolHint() {
       ? 'Kliknutím na povrch umiestnite zachytávaciu tyč. Esc – koniec.'
       : tool === 'support'
         ? 'Kliknutím umiestnite podperu vedenia. Esc – koniec.'
-        : `${ROLE_MAP[role].label}: klikajte body trasy (${draft}). Dvojklik / Enter – dokončiť, Backspace – späť o bod, Esc – zrušiť.`;
+        : tool === 'mesh'
+          ? 'Mrežová sústava: kliknite na strechu alebo stenu objektu – pokryje sa mrežou s okom podľa triedy LPS. Opakovaný klik plochu odoberie. Esc – koniec.'
+          : `${ROLE_MAP[role].label}: klikajte body trasy (${draft}). Dvojklik / Enter – dokončiť, Backspace – späť o bod, Esc – zrušiť.`;
   return <div className="tool-hint">{txt}</div>;
 }
 
@@ -151,6 +153,7 @@ export function Viewport() {
         <ResultPoints />
         <FocusSphere />
         <AnimationSphere />
+        <ProposalMasts />
         <SectionPlanes3D />
         <ClipController />
         <ViewController />

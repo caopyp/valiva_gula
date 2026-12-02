@@ -3,15 +3,16 @@ import type { Project, SceneObject, LpsElement, ConductorRole, Vec3, CustomObjec
 import type { RsmProgress, RsmResult } from '../core/rsm/types';
 import { createProject, uid } from '../core/model/factory';
 import { loadStandardDb } from '../core/standards/db';
+import { loadNormDb } from '../core/standards/norms';
 import { storeProject, loadGlobalLibrary, saveGlobalLibrary } from '../core/io/project';
 import { sphereRadiusFor } from '../core/standards/db';
 import { geometryHash } from '../core/rsm/hash';
-import { sampleProject } from './samples';
+import { sampleProject, sampleSubstation } from './samples';
 
-export type Tool = 'select' | 'rod' | 'conductor' | 'support';
+export type Tool = 'select' | 'rod' | 'conductor' | 'support' | 'mesh';
 export type TransformMode = 'translate' | 'rotate' | 'scale';
 export type RightTab = 'props' | 'sections' | 'results' | 'project';
-export type DialogId = 'projects' | 'settings' | 'pdf' | 'section' | 'help' | null;
+export type DialogId = 'projects' | 'settings' | 'pdf' | 'section' | 'help' | 'mesh' | null;
 export type ViewDir = 'iso' | 'top' | 'bottom' | 'front' | 'back' | 'left' | 'right' | 'fit' | 'selection';
 
 export interface ShowFlags {
@@ -48,6 +49,10 @@ interface State {
   show: ShowFlags;
   activeSectionId: string | null;
   sectionDialogId: string | null;
+  /** Objekt, pre ktorý je otvorený dialóg mrežovej sústavy. */
+  meshObjectId: string | null;
+  /** Výsledok automatického návrhu stožiarov (na posúdenie). */
+  proposal: import('../core/rsm/suggest').MastProposal | null;
   calc: { running: boolean; progress: RsmProgress | null; error: string | null };
   focusPlaceId: string | null;
   animation: { playing: boolean; speed: number };
@@ -64,9 +69,10 @@ interface State {
   undo: () => void;
   redo: () => void;
   setProject: (p: Project, keepHistory?: boolean) => void;
-  newProject: (sample?: boolean) => void;
+  newProject: (sample?: boolean, mode?: import('../core/model/types').AppMode) => void;
   save: () => void;
-  select: (ids: string[], additive?: boolean) => void;
+  /** noGroup = neoznačovať celú skupinu (Alt + klik). */
+  select: (ids: string[], additive?: boolean, noGroup?: boolean) => void;
   setTool: (t: Tool, role?: ConductorRole) => void;
   set: (partial: Partial<State>) => void;
   setShow: (k: keyof ShowFlags, v: boolean) => void;
@@ -88,7 +94,7 @@ function draftOf(p: Project): Project {
 }
 
 export const useStore = create<State>((set, get) => ({
-  project: sampleProject(loadStandardDb()),
+  project: sampleProject(loadStandardDb(), loadNormDb()),
   past: [],
   future: [],
   dirty: false,
@@ -109,6 +115,8 @@ export const useStore = create<State>((set, get) => ({
   show: { results: true, protectedPts: true, spheres: true, sectionPlanes: true, clip: false, grid: true, labels: true },
   activeSectionId: null,
   sectionDialogId: null,
+  meshObjectId: null,
+  proposal: null,
   calc: { running: false, progress: null, error: null },
   focusPlaceId: null,
   animation: { playing: false, speed: 1 },
@@ -159,11 +167,16 @@ export const useStore = create<State>((set, get) => ({
       draft: [],
       tool: 'select',
       focusPlaceId: null,
+      proposal: null,
       activeSectionId: p.sections[0]?.id ?? null,
       viewRequest: { dir: 'iso', n: Date.now() },
     }),
-  newProject: (sample) => {
-    const p = sample ? sampleProject(loadStandardDb()) : createProject('Nový projekt', loadStandardDb());
+  newProject: (sample, mode = 'buildings') => {
+    const p = sample
+      ? mode === 'substation'
+        ? sampleSubstation(loadStandardDb(), loadNormDb())
+        : sampleProject(loadStandardDb(), loadNormDb())
+      : createProject(mode === 'substation' ? 'Nová elektrická stanica' : 'Nový projekt', loadStandardDb(), mode, loadNormDb());
     get().setProject(p);
   },
   save: () => {
@@ -173,7 +186,8 @@ export const useStore = create<State>((set, get) => ({
       get().notify('Projekt bol uložený v prehliadači.', 'ok');
     } else get().notify(r.error ?? 'Uloženie zlyhalo.', 'error');
   },
-  select: (ids, additive) => {
+  select: (ids0, additive, noGroup) => {
+    const ids = noGroup ? ids0 : expandGroups(get().project, ids0);
     if (additive) {
       const cur = new Set(get().selection);
       for (const id of ids) {
@@ -207,6 +221,32 @@ export const useStore = create<State>((set, get) => ({
   },
 }));
 
+/** Výber vodiča zo skupiny (napr. mrežová sústava) označí celú skupinu. */
+function expandGroups(p: Project, ids: string[]): string[] {
+  const groups = new Set<string>();
+  for (const id of ids) {
+    const e = p.lps.find((x) => x.id === id);
+    if (e && e.type === 'conductor' && e.group) groups.add(e.group);
+  }
+  if (!groups.size) return ids;
+  const out = new Set(ids);
+  for (const e of p.lps) if (e.type === 'conductor' && e.group && groups.has(e.group)) out.add(e.id);
+  return [...out];
+}
+
+/** Ak je výber práve jedna skupina vodičov, vráti jej identifikátor. */
+export function selectedGroup(p: Project, sel: string[]): string | null {
+  if (sel.length < 1) return null;
+  let g: string | null = null;
+  for (const id of sel) {
+    const e = p.lps.find((x) => x.id === id);
+    if (!e || e.type !== 'conductor' || !e.group) return null;
+    if (g && g !== e.group) return null;
+    g = e.group;
+  }
+  return g;
+}
+
 function filterSel(sel: string[], p: Project) {
   const ids = new Set([...p.objects.map((o) => o.id), ...p.lps.map((e) => e.id)]);
   return sel.filter((s) => ids.has(s));
@@ -234,7 +274,7 @@ export function currentRadius(p: Project) {
 /** Je výsledok výpočtu aktuálny voči modelu? */
 export function resultIsCurrent(p: Project): boolean {
   if (!p.result) return false;
-  return p.result.inputHash === geometryHash(p.objects, p.lps, p.calc, currentRadius(p));
+  return p.result.inputHash === geometryHash(p.objects, p.lps, p.calc, currentRadius(p), p.meshes, p.standard.classes[p.calc.lpsClass]?.meshSize);
 }
 
 export function newId(prefix: string) {

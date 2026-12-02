@@ -36,8 +36,11 @@ export function TopBar() {
         <Menu label="Nový" title="Nový projekt">
           {(close) => (
             <>
-              <button onClick={() => { if (!dirty || confirm('Neuložené zmeny sa stratia. Pokračovať?')) st().newProject(false); close(); }}>Prázdny projekt</button>
-              <button onClick={() => { if (!dirty || confirm('Neuložené zmeny sa stratia. Pokračovať?')) st().newProject(true); close(); }}>Ukážkový projekt</button>
+              <button onClick={() => { if (!dirty || confirm('Neuložené zmeny sa stratia. Pokračovať?')) st().newProject(false, 'buildings'); close(); }}>Prázdny projekt – budovy</button>
+              <button onClick={() => { if (!dirty || confirm('Neuložené zmeny sa stratia. Pokračovať?')) st().newProject(false, 'substation'); close(); }}>Prázdny projekt – elektrická stanica</button>
+              <hr />
+              <button onClick={() => { if (!dirty || confirm('Neuložené zmeny sa stratia. Pokračovať?')) st().newProject(true, 'buildings'); close(); }}>Ukážka – administratívna budova</button>
+              <button onClick={() => { if (!dirty || confirm('Neuložené zmeny sa stratia. Pokračovať?')) st().newProject(true, 'substation'); close(); }}>Ukážka – elektrická stanica 110/22 kV</button>
             </>
           )}
         </Menu>
@@ -46,6 +49,14 @@ export function TopBar() {
         </button>
         <button onClick={() => st().save()} title="Uložiť projekt (Ctrl+S)">
           Uložiť{dirty ? ' •' : ''}
+        </button>
+      </div>
+      <div className="tb-group mode-switch" title="Pracovný režim – oba režimy zdieľajú 3D prostredie, knižnicu, rezy aj export PDF">
+        <button className={project.mode === 'buildings' ? 'on' : ''} onClick={() => project.mode !== 'buildings' && commit((p) => (p.mode = 'buildings'))}>
+          Režim 1 – Budovy
+        </button>
+        <button className={project.mode === 'substation' ? 'on' : ''} onClick={() => project.mode !== 'substation' && commit((p) => (p.mode = 'substation'))}>
+          Režim 2 – Elektrické stanice
         </button>
       </div>
       <div className="tb-group">
@@ -116,7 +127,7 @@ export function TopBar() {
         <span className="proj-name" title={project.info.address}>
           {project.name}
         </span>
-        <button onClick={() => set({ dialog: 'settings' })} title="Normová databáza">
+        <button onClick={() => set({ dialog: 'settings' })} title="Databáza noriem a výpočtových parametrov">
           Normy
         </button>
         <button onClick={() => set({ dialog: 'help' })} title="Pomocník">
