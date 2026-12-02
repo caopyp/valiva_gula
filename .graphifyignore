@@ -1,0 +1,4 @@
+# graphify: ignore its own agent config and third-party font license
+.claude/
+CLAUDE.md
+public/fonts/
