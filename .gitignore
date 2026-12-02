@@ -12,3 +12,4 @@ graphify-out/cost.json
 graphify-out/.graphify_build_state.json
 graphify-out/.graphify_partition_cache.json
 graphify-out/*.sig
+graphify-out/20*/
