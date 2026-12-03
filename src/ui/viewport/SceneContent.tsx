@@ -7,7 +7,8 @@ import type { SceneObject, LpsElement, Vec3, LpsConductor } from '../../core/mod
 import { objectLocalParts, objectWorldParts } from '../../core/geometry/objects';
 import { partsGeometry, partsEdges, segmentMatrix } from './geom';
 import { newRod, newConductor, newSupport } from '../../core/model/factory';
-import { KIND_MAP } from '../../core/model/catalog';
+import { KIND_MAP, isEarthRole } from '../../core/model/catalog';
+import { toggleMeshFaceAt } from '../../state/actions';
 import { deg2rad, rad2deg } from '../../core/geometry/vec';
 
 const LPS_COLOR: Record<string, string> = {
@@ -16,8 +17,11 @@ const LPS_COLOR: Record<string, string> = {
   ridgeConductor: '#e6c200',
   meshConductor: '#e6c200',
   roofConductor: '#e0b400',
+  shieldWire: '#e6c200',
   downConductor: '#d08c00',
   earthing: '#7a5a2a',
+  earthRod: '#7a5a2a',
+  bonding: '#9a6a3a',
   support: '#8a8f96',
 };
 const SEL_COLOR = '#ff7a00';
@@ -65,7 +69,7 @@ export function snapPoint(pt: THREE.Vector3, hitId?: string): Vec3 {
   return p.map((x) => Math.round(x * 1000) / 1000) as Vec3;
 }
 
-const ELEVATED = new Set(['airTermination', 'ridgeConductor', 'meshConductor', 'roofConductor']);
+const ELEVATED = new Set(['airTermination', 'ridgeConductor', 'meshConductor', 'roofConductor', 'shieldWire']);
 
 export function finishConductor() {
   const st = useStore.getState();
@@ -97,7 +101,21 @@ function onSurfaceClick(e: ThreeEvent<MouseEvent>, hitId?: string) {
       return;
     }
     useStore.setState({ vertexSel: null });
-    st.select([hitId], e.nativeEvent.shiftKey || e.nativeEvent.ctrlKey || e.nativeEvent.metaKey);
+    st.select([hitId], e.nativeEvent.shiftKey || e.nativeEvent.ctrlKey || e.nativeEvent.metaKey, e.nativeEvent.altKey);
+    return;
+  }
+  if (st.tool === 'mesh') {
+    const obj = hitId ? st.project.objects.find((o) => o.id === hitId) : undefined;
+    if (!obj || !e.face) {
+      st.notify('Kliknite na strechu alebo stenu objektu.', 'info');
+      return;
+    }
+    if (layerLocked(st.project, obj.layerId)) {
+      st.notify('Vrstva je zamknutá.', 'info');
+      return;
+    }
+    const n = e.face.normal;
+    toggleMeshFaceAt(obj.id, [e.point.x, e.point.y, e.point.z], [n.x, n.y, n.z]);
     return;
   }
   const p = snapPoint(e.point, hitId);
@@ -239,7 +257,7 @@ const ConductorView = memo(function ConductorView({ el, selected, vsel }: { el: 
           onDoubleClick={onSurfaceDouble}
           onPointerMove={onSurfaceMove}
         >
-          <meshStandardMaterial color={color} metalness={0.5} roughness={0.4} emissive={color} emissiveIntensity={el.role === 'earthing' ? 0.05 : 0.25} />
+          <meshStandardMaterial color={color} metalness={0.5} roughness={0.4} emissive={color} emissiveIntensity={isEarthRole(el.role) ? 0.05 : 0.25} />
         </mesh>
       ))}
       {selected &&

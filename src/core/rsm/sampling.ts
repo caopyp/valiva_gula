@@ -13,6 +13,8 @@ export interface Sample {
   area: number;
   /** Dĺžka úseku hrany, ktorý bod reprezentuje [m] (len pre hrany). */
   len?: number;
+  /** Index steny v rámci časti (len pre body plôch). */
+  face?: number;
 }
 
 const SHARP_DEG = 20;
@@ -35,18 +37,18 @@ export function sampleScene(
   const out: Sample[] = [];
   scene.parts.forEach((sp, partIndex) => {
     if (!sp.evaluate) return;
-    const accept = (p: Vec3, n: Vec3, kind: PointKind, area: number, segLen = 0) => {
+    const accept = (p: Vec3, n: Vec3, kind: PointKind, area: number, segLen = 0, face?: number) => {
       if (!evaluateWalls && n[2] < 0.1) return;
       const q = addScaled(p, n, BURY_EPS);
       if (q[2] < groundZ - 1e-9) return;
       if (isBuried(scene.parts, partIndex, q)) return;
-      out.push({ p, n, kind, partIndex, objectIndex: sp.objectIndex, area, len: segLen });
+      out.push({ p, n, kind, partIndex, objectIndex: sp.objectIndex, area, len: segLen, face });
     };
     // plochy
-    for (const f of sp.part.faces) {
+    sp.part.faces.forEach((f, fi) => {
       const pts = f.map((i) => sp.part.verts[i]);
-      for (const smp of sampleFace(pts, s)) accept(smp.p, smp.n, 0, smp.area);
-    }
+      for (const smp of sampleFace(pts, s)) accept(smp.p, smp.n, 0, smp.area, 0, fi);
+    });
     // hrany
     const edges = partEdges(sp.part).filter((e) => e.angle > SHARP_DEG);
     for (const e of edges) {

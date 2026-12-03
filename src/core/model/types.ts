@@ -29,6 +29,37 @@ export type ObjectKind =
   | 'skylight'
   | 'steelStructure'
   | 'equipment'
+  // elektrická stanica – stavebné objekty
+  | 'foundation'
+  | 'plinth'
+  | 'concreteStructure'
+  | 'portal'
+  | 'supportStructure'
+  | 'fence'
+  | 'serviceBuilding'
+  | 'substationBuilding'
+  | 'cableTrench'
+  | 'cableShaft'
+  | 'cableBridge'
+  // elektrická stanica – VN/VVN zariadenia
+  | 'powerTransformer'
+  | 'currentTransformer'
+  | 'voltageTransformer'
+  | 'circuitBreaker'
+  | 'loadSwitch'
+  | 'disconnector'
+  | 'earthingSwitch'
+  | 'fuseSwitch'
+  | 'surgeArrester'
+  | 'postInsulator'
+  | 'bushing'
+  | 'cableSealingEnd'
+  | 'hvConductor'
+  | 'busbar'
+  | 'cableRoute'
+  // elektrická stanica – zachytávacie stožiare
+  | 'lightningMast'
+  | 'freestandingMast'
   // vlastný zložený objekt
   | 'custom';
 
@@ -77,8 +108,11 @@ export type ConductorRole =
   | 'ridgeConductor'
   | 'meshConductor'
   | 'roofConductor'
+  | 'shieldWire'
   | 'downConductor'
-  | 'earthing';
+  | 'earthing'
+  | 'earthRod'
+  | 'bonding';
 
 export interface LpsRod {
   id: string;
@@ -106,6 +140,8 @@ export interface LpsConductor {
   diameter: number;
   material: string;
   interceptor: boolean;
+  /** Príslušnosť k skupine (napr. vygenerovaná mrežová sústava – MeshDef.id). */
+  group?: string;
 }
 
 export interface LpsSupport {
@@ -151,6 +187,8 @@ export interface SectionDef {
   includeInPdf: boolean;
   /** Mierka do PDF (0 = automaticky). */
   pdfScale: number;
+  /** Popis rezu (napr. „cez transformátor T1“). */
+  name?: string;
 }
 
 export interface CalcSettings {
@@ -194,6 +232,12 @@ export interface PdfSettings {
     roofPlan: boolean;
     sections: boolean;
     places: boolean;
+    /** Zoznam zariadení / objektov a ich vyhodnotenie. */
+    equipment: boolean;
+    /** Použité normy a ich vydania. */
+    norms: boolean;
+    /** Zoznam zistených nedostatkov. */
+    defects: boolean;
   };
   roofPlanScale: number;
 }
@@ -206,6 +250,42 @@ export interface CustomObjectDef {
   parts: CustomPart[];
 }
 
+/** Pracovný režim aplikácie. */
+export type AppMode = 'buildings' | 'substation';
+
+/** Údaje o elektrickej stanici (režim 2). Hodnoty zadáva projektant – program ich nedopĺňa odhadom. */
+export interface SubstationInfo {
+  /** Menovité napätie sústavy Un [kV] (null = nezadané). */
+  nominalVoltageKv: number | null;
+  /** Najvyššie napätie zariadenia Um [kV] (null = nezadané). */
+  highestVoltageKv: number | null;
+  /** Druh stanice (transformovňa, rozvodňa, spínacia stanica …). */
+  stationType: string;
+  /** Vyhotovenie. */
+  installation: 'outdoor' | 'indoor' | '';
+  /** Druh zariadenia / poznámka k izolácii. */
+  equipmentType: string;
+  /** Menovité výdržné atmosférické impulzné napätie [kV] (null = nezadané). */
+  lightningImpulseKv: number | null;
+  /** Menovité výdržné spínacie impulzné napätie [kV] (null = nezadané). */
+  switchingImpulseKv: number | null;
+}
+
+/** Definícia mrežovej sústavy vygenerovanej na plochách objektu. */
+export interface MeshDef {
+  id: string;
+  name: string;
+  objectId: string;
+  /** Kľúče plôch objektu (pozri core/lps/mesh.ts). */
+  faces: string[];
+  /** Veľkosť oka [m]. */
+  spacing: number;
+  /** Trieda LPS, z ktorej je oko prevzaté (null = zadané ručne). */
+  lpsClass: LpsClass | null;
+  /** Odsadenie vodičov od povrchu [m]. */
+  offset: number;
+}
+
 export const PROJECT_SCHEMA = 'valiva-gula/project';
 export const PROJECT_VERSION = 1;
 
@@ -214,6 +294,12 @@ export interface Project {
   version: number;
   id: string;
   name: string;
+  /** Pracovný režim: budovy / elektrické stanice. */
+  mode: AppMode;
+  substation: SubstationInfo;
+  meshes: MeshDef[];
+  /** Snímka spoločnej databázy noriem použitej v projekte. */
+  norms: import('../standards/norms').NormRecord[];
   info: ProjectInfo;
   units: 'm' | 'mm';
   layers: Layer[];

@@ -11,6 +11,7 @@ import { kindLabel, ROLE_MAP } from '../core/model/catalog';
 import { snapshot, projectBounds } from '../ui/viewport/api';
 import { currentRadius, resultIsCurrent, layerVisible } from '../state/store';
 import { STATUS_LABEL } from '../core/rsm/types';
+import { normIssues, normEditionText, moduleReadiness, MODULE_LABEL, VALIDITY_LABEL } from '../core/standards/norms';
 import { APP_NAME, APP_VERSION } from '../core/version';
 
 const FONT = 'DejaVu';
@@ -331,12 +332,14 @@ class Writer {
     const lw = this.colW * 0.42;
     d.setFont(FONT, 'normal');
     const lines = d.splitTextToSize(v || '—', this.colW - lw - 2) as string[];
-    this.ensure(lines.length * 3.8 + 0.6);
+    const klines = d.splitTextToSize(k, lw - 2) as string[];
+    const n = Math.max(lines.length, klines.length);
+    this.ensure(n * 3.8 + 0.6);
     d.setTextColor('#444444');
-    d.text(k, this.x, this.y);
+    d.text(klines, this.x, this.y);
     d.setTextColor(color ?? '#000000');
     d.text(lines, this.x + lw, this.y);
-    this.y += lines.length * 3.8 + 0.6;
+    this.y += n * 3.8 + 0.6;
   }
   para(t: string, size = 8.5, bullet = false) {
     const d = this.c.doc;
@@ -367,8 +370,70 @@ function objectsSummary(objs: SceneObject[]) {
   });
 }
 
-/** Vytvorí kompletnú technickú dokumentáciu v PDF. */
-export async function exportPdf(p: Project, onProgress: PdfProgress = () => {}): Promise<Blob> {
+export type PdfJobKind = 'report' | 'views' | 'plan' | 'section' | 'equipment' | 'places' | 'norms' | 'defects';
+
+export interface PdfJob {
+  kind: PdfJobKind;
+  arg?: any;
+  /** Názov výkresu / prílohy. */
+  title: string;
+}
+
+const isStation = (p: Project) => p.mode === 'substation';
+
+/** Zoznam výkresov a príloh dokumentácie v poradí (číslo výkresu = poradie + 1). */
+export function pdfJobs(p: Project): PdfJob[] {
+  const inc = p.pdf.include;
+  const st = isStation(p);
+  const jobs: PdfJob[] = [];
+  if (inc.report) jobs.push({ kind: 'report', title: 'Technická správa' });
+  if (inc.view3d || inc.viewLps || inc.viewSphere || inc.viewResult) jobs.push({ kind: 'views', title: '3D pohľady' });
+  if (inc.roofPlan) jobs.push({ kind: 'plan', title: st ? 'Situácia – pôdorys rozmiestnenia zariadení a zachytávačov' : 'Pôdorys strechy' });
+  if (inc.sections) for (const s of p.sections.filter((s) => s.includeInPdf)) jobs.push({ kind: 'section', arg: s, title: `Rez ${s.label}-${s.label}${s.name ? ` – ${s.name}` : ''}` });
+  if (inc.equipment && p.result) jobs.push({ kind: 'equipment', title: st ? 'Zoznam zariadení a vyhodnotenie ochrany' : 'Zoznam objektov a vyhodnotenie ochrany' });
+  if (inc.places && p.result) jobs.push({ kind: 'places', title: 'Zoznam zistených nechránených miest' });
+  if (inc.norms) jobs.push({ kind: 'norms', title: 'Použité normy a ich vydania' });
+  if (inc.defects) jobs.push({ kind: 'defects', title: 'Zoznam zistených nedostatkov' });
+  if (!jobs.length) jobs.push({ kind: 'report', title: 'Technická správa' });
+  return jobs;
+}
+
+/** Zistené nedostatky projektu (ochrana pred bleskom, podklady, stav posúdenia). */
+export function projectDefects(p: Project): { severity: 'bad' | 'rev' | 'info'; text: string }[] {
+  const out: { severity: 'bad' | 'rev' | 'info'; text: string }[] = [];
+  const res = p.result;
+  const st = isStation(p);
+  if (!res) out.push({ severity: 'bad', text: 'Výpočet metódou valivej gule nebol vykonaný – ochrana pred bleskom nie je preukázaná.' });
+  else {
+    if (!resultIsCurrent(p)) out.push({ severity: 'bad', text: 'Výsledok výpočtu nie je aktuálny – model alebo nastavenia sa po výpočte zmenili. Výpočet je potrebné zopakovať.' });
+    for (const o of res.perObject.filter((x) => x.unprotected > 0)) {
+      const pl = res.places.filter((x) => x.objectId === o.objectId && x.status === 2);
+      out.push({ severity: 'bad', text: `${st ? 'Zariadenie' : 'Objekt'} „${o.objectName}“ nie je dostatočne chránené: ${pl.length} nechránených miest (${pl.map((x) => x.id).join(', ')}), nechránená plocha ${fmtLen(o.areaUnprotected)} m².` });
+    }
+    for (const o of res.perObject.filter((x) => !x.unprotected && x.review > 0)) out.push({ severity: 'rev', text: `${st ? 'Zariadenie' : 'Objekt'} „${o.objectName}“ má miesta s malou rezervou ochrany – odporúča sa preveriť.` });
+  }
+  const prop = p.objects.filter((o) => o.layerId === 'navrh');
+  if (prop.length) out.push({ severity: 'rev', text: `Model obsahuje ${prop.length} automaticky navrhnutých stožiarov (${prop.map((o) => o.name.split(' ')[0]).join(', ')}) – ide o návrh na posúdenie, nie o schválené normové riešenie.` });
+  for (const n of p.norms) {
+    const iss = normIssues(n);
+    if (iss.length) out.push({ severity: n.module === 'rsm' ? 'rev' : 'info', text: `${n.designation}: ${iss.join('; ')}.` });
+  }
+  if (st) {
+    for (const m of ['clearances', 'earthing'] as const) {
+      const r = moduleReadiness(p.norms, m);
+      out.push({
+        severity: 'info',
+        text: `${MODULE_LABEL[m]}: ${r.ready ? 'normové podklady sú overené – posúdenie bude doplnené v ďalšej etape programu.' : 'posúdenie nebolo vykonané – chýbajú overené normové podklady.'} Záver „vyhovuje“ sa pre túto oblasť nevydáva.`,
+      });
+    }
+    const s = p.substation;
+    if (s.nominalVoltageKv == null || s.highestVoltageKv == null) out.push({ severity: 'info', text: 'Nie sú zadané napäťové parametre stanice (Un, Um) – potrebné pre kontrolu elektrických vzdialeností.' });
+  }
+  return out;
+}
+
+/** Vytvorí technickú dokumentáciu v PDF (všetky výkresy alebo vybrané podľa poradia). */
+export async function exportPdf(p: Project, onProgress: PdfProgress = () => {}, opts: { only?: number[] } = {}): Promise<Blob> {
   const paper = p.pdf.paper;
   const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: paper.toLowerCase(), compress: true });
   onProgress('Načítavam písma…');
@@ -379,29 +444,73 @@ export async function exportPdf(p: Project, onProgress: PdfProgress = () => {}):
   const current = resultIsCurrent(p);
   const R = currentRadius(p);
   const prefix = p.info.drawingPrefix || 'BL';
-  let drawingCounter = 0;
-  const nextNo = () => `${prefix}-${String(++drawingCounter).padStart(2, '0')}`;
-  // stránky si najprv pripravíme ako úlohy, aby sme poznali celkový počet
-  type Job = { kind: 'report' | 'views' | 'plan' | 'section' | 'places'; arg?: any };
-  const jobs: Job[] = [];
-  if (inc.report) jobs.push({ kind: 'report' });
-  if (inc.view3d || inc.viewLps || inc.viewSphere || inc.viewResult) jobs.push({ kind: 'views' });
-  if (inc.roofPlan) jobs.push({ kind: 'plan' });
-  if (inc.sections) for (const s of p.sections.filter((s) => s.includeInPdf)) jobs.push({ kind: 'section', arg: s });
-  if (inc.places && res) jobs.push({ kind: 'places' });
-  if (!jobs.length) jobs.push({ kind: 'report' });
+  const st = isStation(p);
+  const all = pdfJobs(p);
+  const jobs = all.map((j, i) => ({ ...j, no: `${prefix}-${String(i + 1).padStart(2, '0')}` })).filter((_, i) => !opts.only || opts.only.includes(i));
   let pageNo = 0;
   const marks: { page: number; title: string; scale: string; no: string }[] = [];
   const mark = (title: string, scale: string, no: string) => marks.push({ page: pageNo, title, scale, no });
   const visibleObject = (o: SceneObject) => layerVisible(p, o.layerId);
+
+  /** Tabuľková príloha cez viac strán. */
+  const tablePages = (title: string, no: string, cols: [string, number][], rows: { cells: string[]; color?: string; colorCols?: number }[], empty: string) => {
+    let y = 0;
+    const header = () => {
+      doc.setFont(FONT, 'bold');
+      doc.setFontSize(14);
+      doc.setTextColor('#000000');
+      doc.text(title.toUpperCase(), c.fx + 6, c.fy + 9);
+      y = c.fy + 18;
+      let x = c.fx + 6;
+      doc.setFontSize(7.5);
+      doc.setFillColor('#e9ecef');
+      doc.rect(x, y - 4, cols.reduce((a, b) => a + b[1], 0), 6, 'F');
+      for (const [h, wdt] of cols) {
+        doc.text(h, x + 1, y);
+        x += wdt;
+      }
+      y += 6;
+    };
+    header();
+    const bottom = c.fy + c.fh - c.tbH - 6;
+    if (!rows.length) {
+      doc.setFont(FONT, 'normal');
+      doc.setFontSize(10);
+      doc.setTextColor(COLORS.protected);
+      doc.text(empty, c.fx + 6, y + 4);
+    }
+    for (const r of rows) {
+      doc.setFont(FONT, 'normal');
+      doc.setFontSize(7.5);
+      const wrapped = r.cells.map((t, i) => (doc.splitTextToSize(t, cols[i][1] - 2) as string[]).slice(0, 4));
+      const h = Math.max(...wrapped.map((w) => w.length)) * 3.4 + 1.6;
+      if (y + h > bottom) {
+        mark(title, '—', no);
+        doc.addPage(paper.toLowerCase(), 'landscape');
+        pageNo++;
+        header();
+      }
+      let x = c.fx + 6;
+      wrapped.forEach((t, i) => {
+        doc.setTextColor(r.color && i < (r.colorCols ?? 2) ? r.color : '#000000');
+        doc.text(t, x + 1, y);
+        x += cols[i][1];
+      });
+      doc.setDrawColor('#dddddd');
+      doc.setLineWidth(0.1);
+      doc.line(c.fx + 6, y + h - 3.4, x, y + h - 3.4);
+      y += h;
+    }
+    mark(title, '—', no);
+  };
 
   for (const job of jobs) {
     if (pageNo > 0) doc.addPage(paper.toLowerCase(), 'landscape');
     pageNo++;
     if (job.kind === 'report') {
       onProgress('Technická správa…');
-      const no = nextNo();
-      const title = 'Vyhodnotenie ochrany pred bleskom – metóda valivej gule';
+      const no = job.no;
+      const title = st ? 'Ochrana elektrickej stanice pred bleskom – metóda valivej gule' : 'Vyhodnotenie ochrany pred bleskom – metóda valivej gule';
       doc.setFont(FONT, 'bold');
       doc.setFontSize(15);
       doc.setTextColor('#000000');
@@ -420,16 +529,36 @@ export async function exportPdf(p: Project, onProgress: PdfProgress = () => {}):
       w.kv('Vypracoval', [p.info.designer, p.info.company].filter(Boolean).join(', '));
       w.kv('Dátum', p.info.date);
       if (p.info.description) w.para(p.info.description);
-      w.heading('2. Základné údaje o stavbe');
+      w.heading(st ? '2. Základné údaje o elektrickej stanici' : '2. Základné údaje o stavbe');
       const { min, max } = projectBounds({ ...p, lps: [] });
+      if (st) {
+        const s = p.substation;
+        const kv = (v: number | null) => (v == null ? 'nezadané' : `${v} kV`);
+        w.kv('Druh stanice', s.stationType || 'nezadané');
+        w.kv('Vyhotovenie', s.installation === 'outdoor' ? 'vonkajšie' : s.installation === 'indoor' ? 'vnútorné' : 'nezadané');
+        w.kv('Menovité napätie Un', kv(s.nominalVoltageKv));
+        w.kv('Najvyššie napätie Um', kv(s.highestVoltageKv));
+        w.kv('Atmosférické impulzné výdržné napätie', kv(s.lightningImpulseKv));
+        w.kv('Spínacie impulzné výdržné napätie', kv(s.switchingImpulseKv));
+        if (s.equipmentType) w.kv('Druh zariadenia / izolácia', s.equipmentType);
+      }
       w.kv('Pôdorysné rozmery', `${fmtLen(max[0] - min[0])} × ${fmtLen(max[1] - min[1])} m`);
-      w.kv('Najvyšší bod stavby', `${fmtLen(max[2], 3)} m nad terénom (${fmtLen(p.calc.groundLevel, 3)} m)`);
-      w.kv('Počet objektov', String(p.objects.length));
+      w.kv(st ? 'Najvyšší bod zariadení' : 'Najvyšší bod stavby', `${fmtLen(max[2], 3)} m nad terénom (${fmtLen(p.calc.groundLevel, 3)} m)`);
+      w.kv(st ? 'Počet zariadení a objektov' : 'Počet objektov', String(p.objects.length));
       for (const { o, top } of objectsSummary(p.objects).slice(0, 40)) {
         w.para(`${o.name} – ${kindLabel(o.kind)}, ${fmtLen(o.width)} × ${fmtLen(o.length)} × ${fmtLen(o.height)} m, horná hrana ${fmtLen(top, 3)} m${o.naturalAirTermination ? ', náhodná zachytávacia sústava' : ''}${!o.protect ? ', nevyhodnocuje sa' : ''}`, 7.5, true);
       }
       if (p.objects.length > 40) w.para(`… a ďalších ${p.objects.length - 40} objektov`, 7.5);
       w.heading('3. Zachytávacia sústava');
+      const masts = p.objects.filter((o) => o.naturalAirTermination);
+      if (masts.length) {
+        w.kv(st ? 'Zachytávacie stožiare a náhodné zachytávače' : 'Náhodné zachytávacie sústavy', `${masts.length} ks`);
+        for (const m of masts.slice(0, 30)) {
+          const b = objectAabb(m);
+          w.para(`${m.name}: ${kindLabel(m.kind)}, päta [${m.position.map((x) => fmtLen(x)).join('; ')}] m, hrot ${fmtLen(b.max[2], 3)} m${m.layerId === 'navrh' ? ' – NÁVRH NA POSÚDENIE' : ''}`, 7.5, true);
+        }
+      }
+      if (p.meshes.length) w.kv('Mrežové sústavy', p.meshes.map((m) => `${m.name} (${m.faces.length} plôch, oko ${m.spacing} m)`).join('; '));
       const rods = p.lps.filter((e) => e.type === 'rod');
       w.kv('Zachytávacie tyče', `${rods.length} ks`);
       for (const r of rods.slice(0, 30)) if (r.type === 'rod') w.para(`${r.name}: päta [${r.base.map((x) => fmtLen(x)).join('; ')}] m, dĺžka ${fmtLen(r.height)} m, hrot ${fmtLen(r.base[2] + r.height, 3)} m, ${r.material}`, 7.5, true);
@@ -446,16 +575,17 @@ export async function exportPdf(p: Project, onProgress: PdfProgress = () => {}):
       w.kv('Podpery vedení', `${p.lps.filter((e) => e.type === 'support').length} ks`);
       w.heading('4. Výpočtové nastavenia a normové podklady');
       w.kv('Metóda', 'valivá guľa – geometrická kontrola v 3D');
+      if (res?.stats.nMesh) w.kv('Mrežová metóda', `plochy pokryté mrežou s okom podľa triedy LPS (${res.stats.nMesh} kontrolných bodov)`);
       w.kv('Norma', p.standard.id);
       w.kv('Vydanie', res?.standardEdition ?? p.standard.edition);
       w.kv('Trieda LPS', `LPS ${res?.lpsClass ?? p.calc.lpsClass}`);
       w.kv('Polomer valivej gule', `R = ${res?.radius ?? R} m${p.calc.radiusOverride != null ? ' (zadaný ručne)' : ''}`);
-      const st = res?.settings ?? p.calc;
-      w.kv('Rozostup kontrolných bodov', `${st.sampleSpacing} m`);
-      w.kv('Výpočtová tolerancia', `${st.tolerance} m`);
-      w.kv('Pásmo na preverenie', `${st.reviewBand} m`);
-      w.kv('Smerov na kontrolný bod', String(st.directionSamples));
-      w.kv('Zvislé steny', st.evaluateWalls ? 'vyhodnocované' : 'nevyhodnocované');
+      const cs = res?.settings ?? p.calc;
+      w.kv('Rozostup kontrolných bodov', `${cs.sampleSpacing} m`);
+      w.kv('Výpočtová tolerancia', `${cs.tolerance} m`);
+      w.kv('Pásmo na preverenie', `${cs.reviewBand} m`);
+      w.kv('Smerov na kontrolný bod', String(cs.directionSamples));
+      w.kv('Zvislé steny', cs.evaluateWalls ? 'vyhodnocované' : 'nevyhodnocované');
       if (res) {
         w.kv('Dátum výpočtu', new Date(res.createdAt).toLocaleString('sk'));
         w.kv('Verzia programu', res.appVersion);
@@ -471,6 +601,10 @@ export async function exportPdf(p: Project, onProgress: PdfProgress = () => {}):
         w.kv('Nechránené', `${res.stats.nUnprotected} (plocha ${fmtLen(res.stats.areaUnprotected)} m²)`, COLORS.unprotected);
         const nBad = res.places.filter((x) => x.status === 2).length;
         const nRev = res.places.filter((x) => x.status === 1).length;
+        if (st) {
+          const eqBad = res.perObject.filter((x) => x.unprotected > 0);
+          w.kv('Nedostatočne chránené zariadenia', eqBad.length ? `${eqBad.length}: ${eqBad.map((x) => x.objectName).join(', ')}` : 'žiadne', eqBad.length ? COLORS.unprotected : COLORS.protected);
+        }
         w.space(1);
         w.para(
           nBad
@@ -481,15 +615,31 @@ export async function exportPdf(p: Project, onProgress: PdfProgress = () => {}):
           9,
         );
       }
-      w.heading('6. Predpoklady a obmedzenia');
+      if (st) {
+        w.heading('6. Rozsah posúdenia');
+        w.kv('Ochrana pred bleskom', `${p.standard.id} – metóda valivej gule: ${res ? 'vykonané' : 'nevykonané'}`);
+        for (const m of ['clearances', 'earthing'] as const) {
+          const r = moduleReadiness(p.norms, m);
+          const n = p.norms.find((x) => x.module === m);
+          w.kv(MODULE_LABEL[m], `${n ? normEditionText(n) : '—'}: nevykonané${r.ready ? '' : ' – chýbajú overené normové podklady'}; záver „vyhovuje“ sa nevydáva`);
+        }
+        w.para('Požiadavky na elektrickú inštaláciu (STN EN IEC 61936-1) a na uzemnenie (STN EN 50522) sa posudzujú oddelene od ochrany pred bleskom (STN EN IEC 62305).', 7.5, true);
+      }
+      w.heading(st ? '7. Predpoklady a obmedzenia' : '6. Predpoklady a obmedzenia');
       for (const a of res?.assumptions ?? []) w.para(a, 7.5, true);
-      w.para('Výsledok je geometrické vyhodnotenie modelu. Za správnosť vstupov, voľbu triedy LPS a posúdenie ostatných požiadaviek normy (dostatočná vzdialenosť, zvody, uzemnenie, materiály) zodpovedá projektant.', 7.5, true);
+      w.para(
+        st
+          ? 'Výsledok je geometrické vyhodnotenie modelu. Za správnosť vstupov, voľbu triedy LPS a posúdenie ostatných požiadaviek (elektrické a bezpečnostné vzdialenosti, uzemnenie, dostatočná vzdialenosť, zvody, materiály) zodpovedá projektant.'
+          : 'Výsledok je geometrické vyhodnotenie modelu. Za správnosť vstupov, voľbu triedy LPS a posúdenie ostatných požiadaviek normy (dostatočná vzdialenosť, zvody, uzemnenie, materiály) zodpovedá projektant.',
+        7.5,
+        true,
+      );
       legend(c, c.fx + 6, c.fy + c.fh - c.tbH + 1);
       mark('Technická správa', '—', no);
     } else if (job.kind === 'views') {
-      const no = nextNo();
+      const no = job.no;
       const views: [boolean, Parameters<typeof snapshot>[1], string][] = [
-        [inc.view3d, 'model', 'Celkový 3D pohľad na budovu'],
+        [inc.view3d, 'model', st ? 'Celkový 3D pohľad na elektrickú stanicu' : 'Celkový 3D pohľad na budovu'],
         [inc.viewLps, 'lps', '3D pohľad na zachytávaciu sústavu'],
         [inc.viewSphere, 'sphere', 'Zobrazenie valivej gule'],
         [inc.viewResult, 'result', 'Farebné vyhodnotenie chránených a nechránených častí'],
@@ -525,10 +675,10 @@ export async function exportPdf(p: Project, onProgress: PdfProgress = () => {}):
       legend(c, c.fx + 6, c.fy + c.fh - c.tbH + 1, false);
       mark('3D pohľady', 'bez mierky', no);
     } else if (job.kind === 'plan') {
-      onProgress('Pôdorys strechy…');
+      onProgress(st ? 'Situácia…' : 'Pôdorys strechy…');
       const dr = roofPlanDrawing(p.objects, p.lps, { result: res, sections: p.sections, visibleObject, visibleLps: (e) => layerVisible(p, e.layerId) });
-      const sc = drawingPage(c, dr, 'PÔDORYS STRECHY', p.pdf.roofPlanScale);
-      mark('Pôdorys strechy', `1:${sc}`, nextNo());
+      const sc = drawingPage(c, dr, st ? 'SITUÁCIA – ROZMIESTNENIE ZARIADENÍ A ZACHYTÁVAČOV' : 'PÔDORYS STRECHY', p.pdf.roofPlanScale);
+      mark(job.title, `1:${sc}`, job.no);
     } else if (job.kind === 'section') {
       const s = job.arg;
       onProgress(`Rez ${s.label}-${s.label}…`);
@@ -538,10 +688,55 @@ export async function exportPdf(p: Project, onProgress: PdfProgress = () => {}):
       const sd = computeSection(s, p.objects, p.lps, { radius: R, groundLevel: p.calc.groundLevel, result: res, scene, field });
       const dr = sectionDrawing(sd);
       const sc = drawingPage(c, dr, `REZ ${s.label}-${s.label}`, s.pdfScale);
-      mark(`Rez ${s.label}-${s.label}`, `1:${sc}`, nextNo());
+      mark(job.title, `1:${sc}`, job.no);
+    } else if (job.kind === 'equipment' && res) {
+      onProgress('Zoznam zariadení…');
+      const rows = res.perObject
+        .slice()
+        .sort((a, b) => b.unprotected - a.unprotected || b.review - a.review)
+        .map((o) => {
+          const obj = p.objects.find((x) => x.id === o.objectId);
+          const top = obj ? objectAabb(obj).max[2] : NaN;
+          const stt = o.unprotected ? 'nechránené' : o.review ? 'na preverenie' : 'chránené';
+          return {
+            cells: [o.objectName, stt, obj ? kindLabel(obj.kind) : '—', Number.isFinite(top) ? fmtLen(top, 2) : '—', String(o.points), String(o.unprotected), String(o.review), `${fmtLen(o.area, 1)} / ${fmtLen(o.areaUnprotected, 2)}`],
+            color: o.unprotected ? COLORS.unprotected : o.review ? COLORS.review : COLORS.protected,
+          };
+        });
+      const masts = p.objects.filter((o) => o.naturalAirTermination);
+      for (const m of masts)
+        rows.push({
+          cells: [m.name, m.layerId === 'navrh' ? 'NÁVRH NA POSÚDENIE' : 'zachytávač', kindLabel(m.kind), fmtLen(objectAabb(m).max[2], 2), '—', '—', '—', '—'],
+          color: m.layerId === 'navrh' ? '#8e5be8' : '#8a6d00',
+        });
+      tablePages(
+        job.title,
+        job.no,
+        [['Označenie', 70], ['Stav', 32], ['Druh', 66], ['Horná hrana [m]', 26], ['Bodov', 16], ['Nechr.', 16], ['Prever.', 16], ['Plocha / nechránená [m²]', 40]],
+        rows,
+        'Bez vyhodnocovaných objektov.',
+      );
+    } else if (job.kind === 'norms') {
+      onProgress('Použité normy…');
+      const rows = p.norms.map((n) => {
+        const iss = normIssues(n);
+        return {
+          cells: [normEditionText(n), n.title, VALIDITY_LABEL[n.validity], MODULE_LABEL[n.module], n.scope, iss.length ? `neúplné: ${iss.join('; ')}` : 'overené'],
+          color: iss.length ? COLORS.review : '#000000',
+          colorCols: 1,
+        };
+      });
+      rows.push({ cells: [`${p.standard.id} – parametre`, p.standard.edition, '—', MODULE_LABEL.rsm, (['I', 'II', 'III', 'IV'] as const).map((k) => `LPS ${k}: R = ${p.standard.classes[k].sphereRadius} m, oko ${p.standard.classes[k].meshSize} m`).join('; '), 'snímka v projekte'], color: '#000000', colorCols: 0 });
+      tablePages(job.title, job.no, [['Označenie vydania', 52], ['Názov', 80], ['Platnosť', 30], ['Väzba na modul', 50], ['Rozsah použitia', 70], ['Stav podkladov', 75]], rows, '—');
+    } else if (job.kind === 'defects') {
+      onProgress('Zoznam nedostatkov…');
+      const d = projectDefects(p);
+      const col = { bad: COLORS.unprotected, rev: COLORS.review, info: '#333333' };
+      const lab = { bad: 'nedostatok', rev: 'na preverenie', info: 'upozornenie' };
+      tablePages(job.title, job.no, [['Č.', 10], ['Závažnosť', 28], ['Popis', 300]], d.map((x, i) => ({ cells: [String(i + 1), lab[x.severity], x.text], color: col[x.severity] })), 'Nezistené žiadne nedostatky.');
     } else if (job.kind === 'places' && res) {
       onProgress('Zoznam nechránených miest…');
-      const no = nextNo();
+      const no = job.no;
       const title = 'Zoznam zistených nechránených miest';
       const cols: [string, number][] = [
         ['ID', 12], ['Stav', 24], ['Objekt', 60], ['Miesto', 28], ['Bodov', 14], ['Plocha / hrana', 24], ['Výška [m]', 26], ['Ťažisko x; y; z [m]', 52], ['Rezerva [m]', 20], ['Stred gule x; y; z [m]', 52],

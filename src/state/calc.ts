@@ -14,7 +14,7 @@ export function runCalculation() {
     st.notify('V modeli nie je žiadny objekt na vyhodnotenie.', 'error');
     return;
   }
-  const input: RsmInput = { objects: p.objects, lps: p.lps, calc: p.calc, standard: p.standard };
+  const input: RsmInput = { objects: p.objects, lps: p.lps, calc: p.calc, standard: p.standard, meshes: p.meshes };
   const id = ++jobId;
   if (!worker) worker = new Worker(new URL('../core/rsm/worker.ts', import.meta.url), { type: 'module' });
   useStore.setState({ calc: { running: true, progress: { phase: 'príprava', done: 0, total: 1 }, error: null } });

@@ -9,6 +9,7 @@ import {
   transformPart,
 } from './parts';
 import { type Vec3, eulerMatrix, deg2rad } from './vec';
+import { substationParts } from './substation';
 
 interface ShapeSpec {
   kind: Exclude<ObjectKind, 'custom'>;
@@ -89,7 +90,7 @@ export function shapeParts(s: ShapeSpec): ConvexPart[] {
     case 'pvArray':
       return panelArray(w, l, h, p);
   }
-  return [boxPart(w, l, h)];
+  return substationParts(s.kind, w, l, h, p) ?? [boxPart(w, l, h)];
 }
 
 /** Rady naklonených panelov s nosnými stojkami. */

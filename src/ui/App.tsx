@@ -4,7 +4,7 @@ import { TopBar } from './TopBar';
 import { LeftPanel } from './panels/LeftPanel';
 import { RightPanel } from './panels/RightPanel';
 import { Viewport } from './viewport/Viewport';
-import { ProjectsDialog, SettingsDialog, SectionDialog, PdfDialog, HelpDialog } from './dialogs/Dialogs';
+import { ProjectsDialog, SettingsDialog, SectionDialog, PdfDialog, HelpDialog, MeshDialog } from './dialogs/Dialogs';
 import { finishConductor } from './viewport/SceneContent';
 import { deleteSelection, duplicateSelection } from '../state/actions';
 
@@ -134,6 +134,7 @@ export function App() {
       {dialog === 'section' && <SectionDialog />}
       {dialog === 'pdf' && <PdfDialog />}
       {dialog === 'help' && <HelpDialog />}
+      {dialog === 'mesh' && <MeshDialog />}
     </div>
   );
 }

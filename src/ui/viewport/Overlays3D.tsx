@@ -41,6 +41,8 @@ export function ResultPoints() {
     const geo = new THREE.PlaneGeometry(1, 1);
     const mat = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
     const im = new THREE.InstancedMesh(geo, mat, idx.length);
+    const meshSet = new Set(P.mesh ?? []);
+    const meshColor = new THREE.Color('#7cc98a');
     const m = new THREE.Matrix4();
     const q = new THREE.Quaternion();
     const z = new THREE.Vector3(0, 0, 1);
@@ -55,7 +57,7 @@ export function ResultPoints() {
       sc.set(size, size, 1);
       m.compose(pos, q, sc);
       im.setMatrixAt(k, m);
-      im.setColorAt(k, STATUS_COLORS[P.status[i]] ?? STATUS_COLORS[0]);
+      im.setColorAt(k, meshSet.has(i) ? meshColor : STATUS_COLORS[P.status[i]] ?? STATUS_COLORS[0]);
     });
     im.instanceMatrix.needsUpdate = true;
     if (im.instanceColor) im.instanceColor.needsUpdate = true;
@@ -319,4 +321,26 @@ export function ApiBridge() {
     viewportApi.size = size;
   }, [gl, scene, camera, controls, size]);
   return null;
+}
+
+// --------------------------------------------------------------- návrh stožiarov (na posúdenie)
+const propGeo = new THREE.CylinderGeometry(1, 1, 1, 12);
+
+export function ProposalMasts() {
+  const proposal = useStore((s) => s.proposal);
+  if (!proposal) return null;
+  return (
+    <group userData={{ role: 'helper' }}>
+      {proposal.masts.map((m, i) => (
+        <group key={i} position={m.base}>
+          <mesh position={[0, 0, m.height / 2]} rotation={[Math.PI / 2, 0, 0]} scale={[0.25, m.height, 0.25]} geometry={propGeo} userData={{ role: 'helper' }} raycast={() => {}}>
+            <meshBasicMaterial color="#8e5be8" transparent opacity={0.55} depthWrite={false} />
+          </mesh>
+          <Html zIndexRange={[20, 0]} position={[0, 0, m.height + 0.8]} center className="label3d proposal-label">
+            NS{i + 1} – návrh
+          </Html>
+        </group>
+      ))}
+    </group>
+  );
 }

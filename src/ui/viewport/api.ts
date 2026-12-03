@@ -5,6 +5,7 @@ import { buildScene } from '../../core/geometry/scene';
 import { DistanceField } from '../../core/rsm/distanceField';
 import { dropSphere } from '../../core/rsm/trace';
 import { currentRadius } from '../../state/store';
+import { isEarthRole } from '../../core/model/catalog';
 
 /** Prístup k rendereru a scéne mimo Reactu (snímky do PDF, ovládanie kamery). */
 export const viewportApi: {
@@ -34,7 +35,7 @@ export function projectBounds(p: Project): { min: Vec3; max: Vec3 } {
       grow(e.base);
       grow([e.base[0], e.base[1], e.base[2] + e.height]);
     } else if (e.type === 'support') grow(e.position);
-    else if (e.role !== 'earthing') e.points.forEach(grow);
+    else if (!isEarthRole(e.role)) e.points.forEach(grow);
   }
   if (!Number.isFinite(min[0])) return { min: [-10, -10, 0], max: [10, 10, 5] };
   return { min, max };

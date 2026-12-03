@@ -1,15 +1,47 @@
 import { useState } from 'react';
 import { useStore } from '../../state/store';
-import { KINDS, CONDUCTOR_ROLES, type LibraryCategory } from '../../core/model/catalog';
-import { insertObject, insertPreset, PRESETS, insertCustom, insertRodNumeric, perimeterConductor } from '../../state/actions';
+import { CONDUCTOR_ROLES, MODE_CATEGORIES, kindsInCategory, type LibraryCategory } from '../../core/model/catalog';
+import {
+  insertObject,
+  insertPreset,
+  PRESETS,
+  insertCustom,
+  insertRodNumeric,
+  perimeterConductor,
+  openMeshDialog,
+  shieldWireBetweenSelected,
+  BAY_PRESETS,
+  insertBay,
+} from '../../state/actions';
 import type { CustomObjectDef } from '../../core/model/types';
 import { NumInput } from '../common';
 
-const CATS: { id: LibraryCategory; label: string }[] = [
-  { id: 'budovy', label: 'Budovy' },
-  { id: 'strechy', label: 'Strechy' },
-  { id: 'technologie', label: 'Technologické zariadenia' },
-];
+const ROLE_SWATCH: Record<string, string> = { earthing: '#7a5a2a', earthRod: '#7a5a2a', bonding: '#9a6a3a', downConductor: '#d08c00' };
+
+function CategoryItems({ id }: { id: LibraryCategory }) {
+  return (
+    <>
+      {id === 'budovy' &&
+        PRESETS.map((p) => (
+          <button key={p.id} className="lib-item preset" onClick={() => insertPreset(p.id)} title="Vloží zostavu budovy so strechou">
+            ⊞ {p.label}
+          </button>
+        ))}
+      {id === 'st-vn' &&
+        BAY_PRESETS.map((p) => (
+          <button key={p.id} className="lib-item preset" onClick={() => insertBay(p.id)} title="Vloží zostavu prístrojov poľa (portál, odpojovač, vypínač, PTP, zvodiče)">
+            ⊞ {p.label}
+          </button>
+        ))}
+      {kindsInCategory(id).map((k) => (
+        <button key={k.kind} className="lib-item" onClick={() => insertObject(k.kind)} title={k.onRoof ? 'Ak je označený objekt, vloží sa na jeho vrch' : k.hint}>
+          <span className="swatch" style={{ background: k.color }} />
+          {k.label}
+        </button>
+      ))}
+    </>
+  );
+}
 
 function Section({ title, children, open: open0 = true }: { title: string; children: React.ReactNode; open?: boolean }) {
   const [open, setOpen] = useState(open0);
@@ -34,29 +66,29 @@ export function LeftPanel() {
   const globalLib = useStore((s) => s.globalLibrary);
   const removeCustom = useStore((s) => s.removeCustom);
   const commit = useStore((s) => s.commit);
+  const [sag, setSag] = useState(0.5);
   const custom: CustomObjectDef[] = [...globalLib];
   for (const c of project.customLibrary) if (!custom.some((x) => x.id === c.id)) custom.push(c);
+  const mode = project.mode;
+  const other = mode === 'substation' ? 'buildings' : 'substation';
 
   return (
     <aside className="left-panel">
-      <div className="panel-head">Knižnica objektov</div>
+      <div className="panel-head">Knižnica objektov – {mode === 'substation' ? 'elektrické stanice' : 'budovy'}</div>
       <div className="panel-scroll">
-        {CATS.map((c) => (
+        {MODE_CATEGORIES[mode].map((c) => (
           <Section key={c.id} title={c.label}>
-            {c.id === 'budovy' &&
-              PRESETS.map((p) => (
-                <button key={p.id} className="lib-item preset" onClick={() => insertPreset(p.id)} title="Vloží zostavu budovy so strechou">
-                  ⊞ {p.label}
-                </button>
-              ))}
-            {KINDS.filter((k) => k.category === c.id).map((k) => (
-              <button key={k.kind} className="lib-item" onClick={() => insertObject(k.kind)} title={k.onRoof ? 'Ak je označený objekt, vloží sa na jeho vrch' : undefined}>
-                <span className="swatch" style={{ background: k.color }} />
-                {k.label}
-              </button>
-            ))}
+            <CategoryItems id={c.id} />
           </Section>
         ))}
+        <Section title={mode === 'substation' ? 'Ďalšie objekty (budovy, strechy, technológie)' : 'Ďalšie objekty (elektrické stanice)'} open={false}>
+          {MODE_CATEGORIES[other].map((c) => (
+            <div key={c.id}>
+              <div className="lib-sub">{c.label}</div>
+              <CategoryItems id={c.id} />
+            </div>
+          ))}
+        </Section>
 
         <Section title="Prvky bleskozvodu">
           <div className="lib-sub">Zachytávacie tyče</div>
@@ -78,7 +110,7 @@ export function LeftPanel() {
               className={`lib-item ${tool === 'conductor' && role === r.role ? 'active' : ''}`}
               onClick={() => (tool === 'conductor' && role === r.role ? setTool('select') : setTool('conductor', r.role))}
             >
-              <span className="swatch line" style={{ background: r.role === 'earthing' ? '#7a5a2a' : r.role === 'downConductor' ? '#d08c00' : '#e6c200' }} />
+              <span className="swatch line" style={{ background: ROLE_SWATCH[r.role] ?? '#e6c200' }} />
               {r.label}
             </button>
           ))}
@@ -86,8 +118,29 @@ export function LeftPanel() {
             <span className="swatch line" style={{ background: '#e6c200' }} />
             Obvodové vedenie na označenom objekte
           </button>
+          <div className="lib-sub">Mrežová sústava (strecha aj steny)</div>
+          <button
+            className={`lib-item ${tool === 'mesh' ? 'active' : ''}`}
+            onClick={() => setTool(tool === 'mesh' ? 'select' : 'mesh')}
+            title="Kliknite na strechu alebo stenu objektu – plocha sa pokryje mrežou s okom podľa triedy LPS. Opakovaný klik plochu odoberie."
+          >
+            <span className="swatch line" style={{ background: '#e6c200' }} />
+            Mreža – kliknúť na plochu (strecha, stena)
+          </button>
+          <button className="lib-item" onClick={() => openMeshDialog()} title="Výber plôch označeného objektu, veľkosť oka a odsadenie">
+            <span className="swatch line" style={{ background: '#e6c200' }} />
+            Mreža na označený objekt…
+          </button>
           <div className="lib-opt">
             Výška vedenia nad povrchom <NumInput value={drawOffset} min={0} onChange={(v) => set({ drawOffset: v })} width={60} />
+          </div>
+          <div className="lib-sub">Zachytávacie laná</div>
+          <button className="lib-item" onClick={() => shieldWireBetweenSelected(sag)} title="Označte postupne (Shift + klik) stožiare, portály alebo tyče – lano povedie cez ich vrcholy">
+            <span className="swatch line" style={{ background: '#e6c200' }} />
+            Lano medzi označenými stožiarmi / portálmi
+          </button>
+          <div className="lib-opt">
+            Priehyb lana v strede poľa <NumInput value={sag} min={0} onChange={setSag} width={60} />
           </div>
           <button className={`lib-item ${tool === 'support' ? 'active' : ''}`} onClick={() => setTool(tool === 'support' ? 'select' : 'support')}>
             <span className="swatch" style={{ background: '#8a8f96' }} />

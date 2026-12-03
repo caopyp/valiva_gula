@@ -1,1 +1,16 @@
-{"0": "Geometria telies a rezy", "1": "Dátový model a ukladanie projektov", "2": "UI aplikácie a spúšťanie výpočtu", "3": "Výpočet valivej gule (RSM)", "4": "Závislosti balíka (package.json)", "5": "Katalóg objektov a akcie editora", "6": "3D viewport a animácia gule", "7": "Obsah 3D scény a manipulátor", "8": "Stavba výkresov (pôdorys, rez)", "9": "Vykreslenie výkresu do SVG", "10": "Zostavenie PDF dokumentácie", "11": "Kresliace backendy (SVG/PDF)", "12": "Konfigurácia TypeScriptu", "13": "PDF strany, rámček a legenda"}
+{
+  "0": "Geometria telies a rezy",
+  "1": "Dátový model a ukladanie projektov",
+  "2": "UI aplikácie a spúšťanie výpočtu",
+  "3": "Výpočet valivej gule (RSM)",
+  "4": "Závislosti balíka (package.json)",
+  "5": "Katalóg objektov a akcie editora",
+  "6": "3D viewport a animácia gule",
+  "7": "Obsah 3D scény a manipulátor",
+  "8": "Stavba výkresov (pôdorys, rez)",
+  "9": "Vykreslenie výkresu do SVG",
+  "10": "Zostavenie PDF dokumentácie",
+  "11": "Kresliace backendy (SVG/PDF)",
+  "12": "Konfigurácia TypeScriptu",
+  "13": "PDF strany, rámček a legenda"
+}

@@ -1,4 +1,4 @@
-import type { SceneObject, LpsElement, CalcSettings } from '../model/types';
+import type { SceneObject, LpsElement, CalcSettings, MeshDef } from '../model/types';
 
 /** FNV-1a 32-bit. */
 export function fnv1a(s: string): string {
@@ -11,7 +11,7 @@ export function fnv1a(s: string): string {
 }
 
 /** Odtlačok geometricky relevantných vstupov (bez názvov, vrstiev a farieb). */
-export function geometryHash(objects: SceneObject[], lps: LpsElement[], calc: CalcSettings, radius: number): string {
+export function geometryHash(objects: SceneObject[], lps: LpsElement[], calc: CalcSettings, radius: number, meshes?: MeshDef[], meshSize?: number): string {
   const o = objects.map((x) => [x.id, x.kind, x.position, x.rotation, x.width, x.length, x.height, x.params, x.protect, x.naturalAirTermination, x.parts ?? null, x.baseSize ?? null]);
   const l = lps.map((e) =>
     e.type === 'rod'
@@ -20,5 +20,6 @@ export function geometryHash(objects: SceneObject[], lps: LpsElement[], calc: Ca
         ? [e.id, 'c', e.role, e.points, e.diameter, e.interceptor]
         : [e.id, 's', e.position, e.height],
   );
-  return fnv1a(JSON.stringify([o, l, calc, radius]));
+  const m = meshes?.length ? meshes.map((x) => [x.id, x.objectId, x.faces, x.spacing]) : null;
+  return fnv1a(JSON.stringify(m ? [o, l, calc, radius, m, meshSize ?? null] : [o, l, calc, radius]));
 }

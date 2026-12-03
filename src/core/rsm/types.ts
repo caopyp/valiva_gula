@@ -67,6 +67,8 @@ export interface ResultPoints {
   depth: number[];
   /** stred gule pre najlepšiu nájdenú polohu */
   c: number[];
+  /** Indexy bodov chránených mrežovou metódou (plochy pokryté mrežou). */
+  mesh?: number[];
 }
 
 export interface RsmStats {
@@ -79,6 +81,8 @@ export interface RsmStats {
   areaReview: number;
   durationMs: number;
   distanceQueries: number;
+  /** Bodov chránených mrežovou metódou. */
+  nMesh?: number;
 }
 
 export interface RsmResult {

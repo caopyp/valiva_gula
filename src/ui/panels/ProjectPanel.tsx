@@ -1,7 +1,8 @@
 import { useStore, currentRadius } from '../../state/store';
 import { NumInput, Row, Check, Group, TextInput } from '../common';
 import { LPS_CLASSES, loadStandardDb, type LpsClass } from '../../core/standards/db';
-import type { ProjectInfo } from '../../core/model/types';
+import type { ProjectInfo, SubstationInfo } from '../../core/model/types';
+import { loadNormDb, normEditionText, normIssues, MODULE_LABEL } from '../../core/standards/norms';
 
 const INFO_FIELDS: { key: keyof ProjectInfo; label: string }[] = [
   { key: 'number', label: 'Číslo zákazky' },
@@ -41,6 +42,8 @@ export function ProjectPanel() {
           </select>
         </Row>
       </Group>
+
+      {project.mode === 'substation' && <SubstationGroup />}
 
       <Group title="Nastavenia výpočtu">
         <Row label="Trieda LPS">
@@ -98,6 +101,71 @@ export function ProjectPanel() {
           <button onClick={() => set({ dialog: 'settings' })}>Upraviť databázu…</button>
         </div>
       </Group>
+
+      <Group title="Databáza noriem (snímka v projekte)">
+        <table className="kv small">
+          <tbody>
+            {project.norms.map((n) => {
+              const iss = normIssues(n);
+              return (
+                <tr key={n.id}>
+                  <td title={MODULE_LABEL[n.module]}>{normEditionText(n)}</td>
+                  <td className={iss.length ? 'rev' : 'ok'}>{iss.length ? `neúplné (${iss.length})` : 'overené'}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+        <button onClick={() => commit((p) => (p.norms = loadNormDb()))} title="Prevezme aktuálny stav databázy noriem programu do projektu">
+          Načítať z databázy noriem
+        </button>
+      </Group>
     </div>
+  );
+}
+
+function OptNum({ value, onChange }: { value: number | null; onChange: (v: number | null) => void }) {
+  return (
+    <span className="pair">
+      <Check label="zadané" checked={value != null} onChange={(v) => onChange(v ? 0 : null)} />
+      {value != null && <NumInput kind="plain" value={value} min={0} onChange={onChange} />}
+    </span>
+  );
+}
+
+/** Údaje o elektrickej stanici – zadáva projektant; program ich nedopĺňa. */
+function SubstationGroup() {
+  const s = useStore((st) => st.project.substation);
+  const commit = useStore((st) => st.commit);
+  const upd = (fn: (x: SubstationInfo) => void) => commit((p) => fn(p.substation));
+  return (
+    <Group title="Elektrická stanica">
+      <Row label="Druh stanice">
+        <TextInput value={s.stationType} onChange={(v) => upd((x) => (x.stationType = v))} />
+      </Row>
+      <Row label="Vyhotovenie">
+        <select value={s.installation} onChange={(e) => upd((x) => (x.installation = e.target.value as SubstationInfo['installation']))}>
+          <option value="">nezadané</option>
+          <option value="outdoor">vonkajšie</option>
+          <option value="indoor">vnútorné</option>
+        </select>
+      </Row>
+      <Row label="Menovité napätie Un [kV]">
+        <OptNum value={s.nominalVoltageKv} onChange={(v) => upd((x) => (x.nominalVoltageKv = v))} />
+      </Row>
+      <Row label="Najvyššie napätie Um [kV]">
+        <OptNum value={s.highestVoltageKv} onChange={(v) => upd((x) => (x.highestVoltageKv = v))} />
+      </Row>
+      <Row label="Atmosférické impulzné výdržné napätie [kV]">
+        <OptNum value={s.lightningImpulseKv} onChange={(v) => upd((x) => (x.lightningImpulseKv = v))} />
+      </Row>
+      <Row label="Spínacie impulzné výdržné napätie [kV]">
+        <OptNum value={s.switchingImpulseKv} onChange={(v) => upd((x) => (x.switchingImpulseKv = v))} />
+      </Row>
+      <Row label="Druh zariadenia / izolácia">
+        <TextInput value={s.equipmentType} onChange={(v) => upd((x) => (x.equipmentType = v))} />
+      </Row>
+      <div className="hint">Parametre sú vstupom pre kontrolu elektrických vzdialeností podľa STN EN IEC 61936-1 (ďalšia etapa). Program ich nedopĺňa odhadom.</div>
+    </Group>
   );
 }
